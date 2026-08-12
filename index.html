@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jawwad Ali — Video Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+
+  :root{
+    --void:#0A0A0B;
+    --panel:#17171A;
+    --panel-2:#1D1D21;
+    --line:#2B2B2F;
+    --ink:#F3F1EA;
+    --muted:#8C8C90;
+    --tally:#FF3D2E;
+    --amber:#FFB627;
+    --amber-dim:#8A6A22;
+    --signal:#38C9AF;
+  }
+
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--void);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+    cursor:none;
+  }
+  @media (hover:none), (pointer:coarse){ body{cursor:auto;} }
+
+  ::selection{background:var(--amber);color:var(--void);}
+
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  .display{font-family:'Archivo Black',sans-serif;}
+
+  a{color:inherit;}
+
+  /* ---------- loader ---------- */
+  .loader{
+    position:fixed;inset:0;z-index:999;background:var(--void);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    transition:opacity .6s ease, visibility .6s ease;
+  }
+  .loader.hide{opacity:0;visibility:hidden;pointer-events:none;}
+  .loader-mark{font-size:13px;letter-spacing:.2em;color:var(--muted);}
+  .loader-bar{width:220px;height:2px;background:var(--line);position:relative;overflow:hidden;}
+  .loader-fill{position:absolute;top:0;left:0;height:100%;width:0%;background:var(--amber);}
+  .loader-pct{font-size:11px;color:var(--amber);letter-spacing:.1em;}
+
+  /* ---------- custom cursor ---------- */
+  .cursor{
+    position:fixed;top:0;left:0;width:18px;height:18px;border-radius:50%;
+    border:1px solid var(--amber);pointer-events:none;z-index:998;
+    transform:translate(-50%,-50%);transition:width .18s ease,height .18s ease,background .18s ease,border-color .18s ease;
+    mix-blend-mode:difference;
+  }
+  .cursor.big{width:52px;height:52px;background:rgba(255,182,39,.14);}
+  @media (hover:none), (pointer:coarse){ .cursor{display:none;} }
+
+  /* grain overlay */
+  .grain{
+    position:fixed;inset:0;pointer-events:none;z-index:200;
+    opacity:.035;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ambient glow blobs */
+  .blob{
+    position:fixed;border-radius:50%;filter:blur(90px);opacity:.16;pointer-events:none;z-index:0;
+    animation:drift 22s ease-in-out infinite;
+  }
+  .blob-a{width:420px;height:420px;background:var(--amber);top:-120px;left:-100px;}
+  .blob-b{width:380px;height:380px;background:var(--signal);bottom:-140px;right:-100px;animation-delay:-9s;}
+  @keyframes drift{
+    0%,100%{transform:translate(0,0) scale(1);}
+    50%{transform:translate(40px,-30px) scale(1.12);}
+  }
+
+  /* ---------- topbar ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:100;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px 24px;
+    background:rgba(10,10,11,.86);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .rec{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.08em;color:var(--muted);}
+  .rec-dot{width:8px;height:8px;border-radius:50%;background:var(--signal);animation:blink 1.6s ease-in-out infinite;}
+  @keyframes blink{0%,100%{opacity:1;}50%{opacity:.25;}}
+  .wordmark{font-size:13px;letter-spacing:.14em;color:var(--muted);}
+  .wordmark b{color:var(--ink);}
+
+  /* ---------- timeline scrubber nav ---------- */
+  .scrub-wrap{
+    position:sticky;top:45px;z-index:99;
+    background:var(--void);
+    border-bottom:1px solid var(--line);
+    padding:10px 24px 0;
+  }
+  .scrub-meta{
+    display:flex;justify-content:space-between;align-items:center;
+    font-size:11px;color:var(--muted);letter-spacing:.08em;margin-bottom:8px;
+  }
+  .scrub-meta .tc{color:var(--amber);}
+  .scrub-track{
+    position:relative;height:34px;display:flex;gap:2px;margin-bottom:0;
+  }
+  .clip-seg{
+    position:relative;flex:1;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-bottom:none;
+    cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    font-size:10px;letter-spacing:.1em;color:var(--muted);
+    transition:background .18s, color .18s;
+    overflow:hidden;
+  }
+  .clip-seg::before{
+    content:"";position:absolute;inset:0;
+    background-image:repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 1px, transparent 1px 6px);
+  }
+  .clip-seg:hover{background:var(--panel-2);color:var(--ink);}
+  .clip-seg.active{background:#221C0F;color:var(--amber);border-color:var(--amber-dim);}
+  .playhead{
+    position:absolute;top:-3px;bottom:0;width:2px;background:var(--amber);
+    box-shadow:0 0 8px var(--amber);pointer-events:none;
+    transition:left .08s linear;
+  }
+  .playhead::before{
+    content:"";position:absolute;top:-6px;left:-4px;
+    width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;
+    border-top:6px solid var(--amber);
+  }
+
+  section{padding:110px 24px;max-width:1120px;margin:0 auto;position:relative;z-index:1;}
+  .eyebrow{
+    font-size:12px;letter-spacing:.16em;color:var(--signal);
+    display:flex;align-items:center;gap:10px;margin-bottom:22px;
+  }
+  .eyebrow::before{content:"";width:22px;height:1px;background:var(--signal);}
+
+  /* ---------- reveal-on-scroll ---------- */
+  .reveal{opacity:0;transform:translateY(28px);transition:opacity .7s cubic-bezier(.16,.8,.3,1), transform .7s cubic-bezier(.16,.8,.3,1);}
+  .reveal.in{opacity:1;transform:translateY(0);}
+  .reveal-stagger.in > *{opacity:1;transform:translateY(0);}
+  .reveal-stagger > *{opacity:0;transform:translateY(20px);transition:opacity .6s cubic-bezier(.16,.8,.3,1), transform .6s cubic-bezier(.16,.8,.3,1);}
+  .reveal-stagger.in > *:nth-child(1){transition-delay:.03s;}
+  .reveal-stagger.in > *:nth-child(2){transition-delay:.09s;}
+  .reveal-stagger.in > *:nth-child(3){transition-delay:.15s;}
+  .reveal-stagger.in > *:nth-child(4){transition-delay:.21s;}
+
+  /* ---------- marquee ---------- */
+  .marquee{
+    position:relative;overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+    padding:16px 0;background:var(--panel);white-space:nowrap;z-index:1;
+  }
+  .marquee-track{display:inline-flex;animation:scroll-left 26s linear infinite;}
+  .marquee-track span{
+    display:inline-flex;align-items:center;gap:14px;
+    font-family:'IBM Plex Mono',monospace;font-size:14px;letter-spacing:.08em;color:var(--muted);
+    padding:0 22px;
+  }
+  .marquee-track span b{color:var(--amber);font-weight:500;}
+  .marquee-track span::after{content:"◆";color:var(--line);margin-left:14px;font-size:10px;}
+  @keyframes scroll-left{
+    0%{transform:translateX(0);}
+    100%{transform:translateX(-50%);}
+  }
+
+  /* ---------- hero ---------- */
+  .hero{
+    padding-top:90px;padding-bottom:70px;
+    display:grid;grid-template-columns:1.1fr .9fr;gap:56px;align-items:center;
+  }
+  .hero h1{
+    font-size:clamp(40px,6vw,72px);line-height:.98;margin:0 0 24px;letter-spacing:-.01em;
+    overflow:hidden;
+  }
+  .hero h1 span{display:block;overflow:hidden;}
+  .hero h1 span b{
+    display:block;font-weight:inherit;transform:translateY(110%);
+    animation:riseUp .8s cubic-bezier(.16,.8,.3,1) forwards;
+  }
+  .hero h1 span:nth-child(1) b{animation-delay:.15s;}
+  .hero h1 span:nth-child(2) b{animation-delay:.28s;}
+  .hero h1 span:nth-child(3) b{animation-delay:.41s;color:var(--amber);}
+  @keyframes riseUp{to{transform:translateY(0);}}
+  .hero p{
+    font-size:17px;line-height:1.65;color:var(--muted);max-width:46ch;margin:0 0 34px;
+    opacity:0;animation:fadeUp .7s ease forwards;animation-delay:.6s;
+  }
+  .btn-row{display:flex;gap:14px;flex-wrap:wrap;opacity:0;animation:fadeUp .7s ease forwards;animation-delay:.75s;}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:translateY(0);}}
+  .btn{
+    font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.04em;
+    padding:14px 22px;border-radius:2px;cursor:pointer;border:1px solid transparent;
+    display:inline-flex;align-items:center;gap:8px;text-decoration:none;
+    transition:transform .2s cubic-bezier(.34,1.56,.64,1), background .15s ease, box-shadow .2s ease;
+    position:relative;
+  }
+  .btn:active{transform:scale(.96);}
+  .btn-primary{background:var(--amber);color:#241A02;}
+  .btn-primary:hover{background:#ffc450;box-shadow:0 8px 26px -8px rgba(255,182,39,.55);}
+  .btn-ghost{border-color:var(--line);color:var(--ink);}
+  .btn-ghost:hover{border-color:var(--muted);}
+
+  .monitor{
+    position:relative;border-radius:6px;overflow:hidden;
+    background:#000;border:1px solid var(--line);
+    aspect-ratio:9/16;max-height:560px;margin:0 auto;
+    box-shadow:0 30px 70px -30px rgba(0,0,0,.8);
+    opacity:0;animation:fadeIn 1s ease forwards;animation-delay:.35s;
+  }
+  @keyframes fadeIn{to{opacity:1;}}
+  .monitor video{width:100%;height:100%;object-fit:cover;display:block;}
+  .monitor-frame{
+    position:absolute;inset:0;pointer-events:none;
+  }
+  .monitor-frame .corner{position:absolute;width:16px;height:16px;border-color:var(--amber);}
+  .corner.tl{top:10px;left:10px;border-top:2px solid;border-left:2px solid;}
+  .corner.tr{top:10px;right:10px;border-top:2px solid;border-right:2px solid;}
+  .corner.bl{bottom:10px;left:10px;border-bottom:2px solid;border-left:2px solid;}
+  .corner.br{bottom:10px;right:10px;border-bottom:2px solid;border-right:2px solid;}
+  .monitor-tag{
+    position:absolute;top:10px;left:32px;font-size:10px;letter-spacing:.08em;
+    color:var(--amber);display:flex;align-items:center;gap:6px;
+  }
+  .monitor-tag .dot{width:6px;height:6px;border-radius:50%;background:var(--tally);animation:blink 1.6s ease-in-out infinite;}
+  .monitor-stamp{
+    position:absolute;bottom:10px;right:32px;font-size:10px;letter-spacing:.06em;color:rgba(255,255,255,.55);
+  }
+  .scanlines{
+    position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);
+    mix-blend-mode:overlay;opacity:.5;
+  }
+
+  /* ---------- stats ---------- */
+  .stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .stat-card{background:var(--panel);padding:36px 28px;text-align:center;}
+  .stat-num{font-family:'Archivo Black',sans-serif;font-size:clamp(34px,4vw,52px);color:var(--amber);line-height:1;margin-bottom:10px;}
+  .stat-label{font-size:12px;letter-spacing:.08em;color:var(--muted);font-family:'IBM Plex Mono',monospace;}
+
+  /* ---------- work ---------- */
+  .work-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:44px;flex-wrap:wrap;gap:14px;}
+  .work-head h2{font-size:clamp(28px,4vw,42px);margin:0;letter-spacing:-.01em;}
+  .work-count{font-size:12px;color:var(--muted);}
+  .work-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;}
+  .clip-card{
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;
+    transition:transform .3s cubic-bezier(.16,.8,.3,1), border-color .3s ease, box-shadow .3s ease;
+    transform-style:preserve-3d;will-change:transform;
+  }
+  .clip-card:hover{border-color:var(--amber-dim);box-shadow:0 24px 50px -24px rgba(0,0,0,.7);}
+  .clip-stage{position:relative;aspect-ratio:9/16;background:#000;cursor:pointer;overflow:hidden;}
+  .clip-stage video, .clip-stage img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease;}
+  .clip-card:hover .clip-stage img{transform:scale(1.06);}
+  .play-btn{
+    position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    width:58px;height:58px;border-radius:50%;
+    background:rgba(10,10,11,.55);border:1px solid rgba(255,255,255,.35);
+    display:flex;align-items:center;justify-content:center;
+    transition:transform .18s ease, background .18s ease;
+    backdrop-filter:blur(3px);
+  }
+  .play-btn svg{width:18px;height:18px;fill:var(--ink);margin-left:2px;}
+  .clip-stage:hover .play-btn{transform:translate(-50%,-50%) scale(1.1);background:rgba(255,182,39,.9);}
+  .clip-stage:hover .play-btn svg{fill:#241A02;}
+  .clip-stage.playing .play-btn{opacity:0;}
+  .clip-badge{
+    position:absolute;top:12px;left:12px;font-size:10px;letter-spacing:.08em;
+    background:rgba(0,0,0,.55);padding:4px 8px;border-radius:2px;color:var(--muted);
+  }
+  .clip-dur{
+    position:absolute;bottom:12px;right:12px;font-size:11px;
+    background:rgba(0,0,0,.6);padding:3px 7px;border-radius:2px;color:var(--ink);
+  }
+  .clip-body{padding:20px 18px 22px;}
+  .clip-body h3{font-size:16.5px;margin:0 0 9px;font-weight:600;line-height:1.3;}
+  .clip-body p{font-size:13.5px;line-height:1.6;color:var(--muted);margin:0 0 15px;}
+  .tags{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:16px;}
+  .tag{
+    font-size:9.5px;letter-spacing:.05em;color:var(--signal);
+    border:1px solid rgba(56,201,175,.35);background:rgba(56,201,175,.08);
+    padding:5px 8px;border-radius:2px;
+  }
+  .wave{display:flex;align-items:flex-end;gap:2px;height:20px;opacity:.55;}
+  .wave i{width:3px;background:var(--muted);border-radius:1px;}
+
+  @media (max-width:980px){
+    .work-grid{grid-template-columns:1fr 1fr;}
+    .stats-grid{grid-template-columns:1fr;}
+  }
+  @media (max-width:860px){
+    .hero{grid-template-columns:1fr;}
+  }
+  @media (max-width:640px){
+    .work-grid{grid-template-columns:1fr;}
+  }
+
+  @media (max-width:600px){
+    .topbar{flex-wrap:wrap;gap:6px 14px;padding:12px 16px;}
+    .wordmark{order:3;width:100%;font-size:11px;}
+    .rec{margin-left:auto;}
+    .scrub-wrap{padding:8px 16px 0;}
+    .clip-seg{font-size:8px;letter-spacing:.02em;}
+    section{padding:70px 18px;}
+    .export-panel{padding:24px;}
+    .field-grid{grid-template-columns:1fr;}
+    .track-row{grid-template-columns:96px 1fr;}
+    .track-label{padding:14px 10px;}
+    .stats-grid{grid-template-columns:1fr;}
+  }
+
+  /* ---------- skills / tracks ---------- */
+  .tracks{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:6px;overflow:hidden;}
+  .track-row{display:grid;grid-template-columns:132px 1fr;background:var(--panel);}
+  .track-row:nth-child(even){background:var(--panel-2);}
+  .track-label{
+    padding:18px 14px;border-right:1px solid var(--line);
+    font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);
+    display:flex;flex-direction:column;justify-content:center;gap:3px;
+  }
+  .track-label b{color:var(--ink);font-size:13px;white-space:normal;line-height:1.25;}
+  .track-clips{display:flex;flex-wrap:wrap;gap:8px;padding:16px 16px;align-items:center;}
+  .skill-clip{
+    font-size:12.5px;padding:9px 14px;border-radius:2px;
+    background:#221C0F;border:1px solid var(--amber-dim);color:var(--amber);
+    transition:transform .2s ease, background .2s ease;
+  }
+  .skill-clip:hover{transform:translateY(-3px);}
+  .track-row:nth-child(1) .skill-clip{background:#1B2420;border-color:#2C5C4E;color:var(--signal);}
+  .track-row:nth-child(3) .skill-clip{background:#241A2E;border-color:#5A3E70;color:#C79BE0;}
+
+  /* ---------- contact / export ---------- */
+  .export-panel{
+    border:1px solid var(--line);border-radius:8px;background:var(--panel);
+    padding:36px;position:relative;overflow:hidden;
+  }
+  .export-panel h2{font-size:clamp(26px,4vw,38px);margin:0 0 14px;letter-spacing:-.01em;}
+  .export-panel > p{color:var(--muted);font-size:15px;margin:0 0 32px;max-width:56ch;}
+  .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:26px;}
+  .field{
+    border:1px solid var(--line);border-radius:4px;padding:14px 16px;background:var(--void);
+  }
+  .field label{display:block;font-size:10px;letter-spacing:.1em;color:var(--muted);margin-bottom:6px;font-family:'IBM Plex Mono',monospace;}
+  .field .val{font-size:14px;color:var(--ink);word-break:break-word;}
+  .copy-btn{
+    background:none;border:1px solid var(--line);color:var(--muted);
+    font-family:'IBM Plex Mono',monospace;font-size:11px;padding:4px 8px;border-radius:2px;
+    cursor:pointer;float:right;margin-top:-2px;transition:border-color .2s ease, color .2s ease;
+  }
+  .copy-btn:hover{border-color:var(--amber);color:var(--amber);}
+  .socials{display:flex;gap:10px;flex-wrap:wrap;}
+  .social-chip{
+    font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);
+    border:1px solid var(--line);padding:9px 14px;border-radius:2px;text-decoration:none;
+    transition:transform .2s ease, border-color .2s ease, color .2s ease;
+  }
+  .social-chip:hover{color:var(--ink);border-color:var(--muted);transform:translateY(-2px);}
+
+  footer{
+    padding:28px 24px 40px;text-align:center;
+    font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--muted);
+    border-top:1px solid var(--line);letter-spacing:.05em;position:relative;z-index:1;
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    .rec-dot,.monitor-tag .dot{animation:none;opacity:1;}
+    html{scroll-behavior:auto;}
+    .playhead{transition:none;}
+    .blob{animation:none;}
+    .marquee-track{animation:none;}
+    .hero h1 span b{animation:none;transform:none;}
+    .hero p, .btn-row, .monitor{animation:none;opacity:1;}
+    .reveal, .reveal-stagger > *{opacity:1;transform:none;transition:none;}
+  }
+</style>
+</head>
+<body>
+
+<div class="loader" id="loader">
+  <div class="loader-mark mono">LOADING REEL</div>
+  <div class="loader-bar"><div class="loader-fill" id="loaderFill"></div></div>
+  <div class="loader-pct mono" id="loaderPct">0%</div>
+</div>
+
+<div class="cursor" id="cursor"></div>
+<div class="grain"></div>
+<div class="blob blob-a"></div>
+<div class="blob blob-b"></div>
+
+<header class="topbar">
+  <div class="wordmark"><b>JAWWAD ALI</b> — VIDEO EDITOR</div>
+  <div class="rec"><span class="rec-dot"></span><span class="mono">AVAILABLE FOR PROJECTS</span></div>
+</header>
+
+<div class="scrub-wrap">
+  <div class="scrub-meta mono">
+    <span>TIMELINE — SCROLL TO SCRUB</span>
+    <span class="tc" id="scrubTc">00:00:00:00</span>
+  </div>
+  <div class="scrub-track" id="scrubTrack">
+    <div class="clip-seg" data-target="hero">HERO</div>
+    <div class="clip-seg" data-target="stats">STATS</div>
+    <div class="clip-seg" data-target="work">WORK</div>
+    <div class="clip-seg" data-target="skills">SKILLS</div>
+    <div class="clip-seg" data-target="contact">CONTACT</div>
+    <div class="playhead" id="playhead"></div>
+  </div>
+</div>
+
+<section class="hero" id="hero">
+  <div>
+    <h1 class="display">
+      <span><b>CUTS THAT</b></span>
+      <span><b>KEEP THEM</b></span>
+      <span><b>WATCHING.</b></span>
+    </h1>
+    <p>5 years behind the timeline, editing fast, loud, funny highlight content — the kind built for the scroll. Multi-cam sync, reaction overlays, and pacing tight enough that nobody hits skip.</p>
+    <div class="btn-row">
+      <a href="#work" class="btn btn-primary magnetic">▶ Watch the reel</a>
+      <a href="#contact" class="btn btn-ghost magnetic">Book an edit</a>
+    </div>
+  </div>
+  <div class="monitor">
+    <video id="heroVideo" src="./assets/videos/clip-01-kai-speed.mp4" poster="./assets/posters/clip-01.jpg" autoplay muted loop playsinline></video>
+    <div class="scanlines"></div>
+    <div class="monitor-frame">
+      <span class="corner tl"></span><span class="corner tr"></span>
+      <span class="corner bl"></span><span class="corner br"></span>
+    </div>
+    <div class="monitor-tag mono"><span class="dot"></span>PREVIEW</div>
+    <div class="monitor-stamp mono">1080×1920 · 29.97</div>
+  </div>
+</section>
+
+<div class="marquee">
+  <div class="marquee-track mono" id="marqueeTrack"></div>
+</div>
+
+<section id="stats">
+  <div class="stats-grid reveal-stagger">
+    <div class="stat-card">
+      <div class="stat-num"><span class="count" data-target="5">0</span>+</div>
+      <div class="stat-label">YEARS EXPERIENCE</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num"><span class="count" data-target="3">0</span></div>
+      <div class="stat-label">FEATURED CUTS</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num"><span class="count" data-target="4">0</span></div>
+      <div class="stat-label">CORE DISCIPLINES</div>
+    </div>
+  </div>
+</section>
+
+<section id="work">
+  <div class="work-head reveal">
+    <div>
+      <div class="eyebrow mono">TIMELINE — V1 SELECTS</div>
+      <h2 class="display">THREE CUTS, BUILT<br>FOR THE FEED</h2>
+    </div>
+    <div class="work-count mono">03 / 03 CLIPS LOADED</div>
+  </div>
+
+  <div class="work-grid reveal-stagger">
+
+    <div class="clip-card" data-tilt>
+      <div class="clip-stage" data-video="v1">
+        <video id="v1" src="./assets/videos/clip-01-kai-speed.mp4" poster="./assets/posters/clip-01.jpg" playsinline></video>
+        <span class="clip-badge mono">CLIP_01</span>
+        <span class="clip-dur mono">00:36</span>
+        <div class="play-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+      </div>
+      <div class="clip-body">
+        <h3>Kai Cenat × IShowSpeed — Celebration Countdown</h3>
+        <p>Split-cam sync, a live countdown graphic, and reaction timing pulled tight around the punchline.</p>
+        <div class="tags">
+          <span class="tag">MULTI-CAM SYNC</span>
+          <span class="tag">GRAPHIC OVERLAY</span>
+          <span class="tag">COMEDIC TIMING</span>
+        </div>
+        <div class="wave" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="clip-card" data-tilt>
+      <div class="clip-stage" data-video="v2">
+        <video id="v2" src="./assets/videos/clip-02-speed-15hr-run.mp4" poster="./assets/posters/clip-02.jpg" playsinline></video>
+        <span class="clip-badge mono">CLIP_02</span>
+        <span class="clip-dur mono">00:26</span>
+        <div class="play-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+      </div>
+      <div class="clip-body">
+        <h3>IShowSpeed — 15 Hour Run, Ruined</h3>
+        <p>Triple-layer composite — facecam, gameplay, and reaction — cut to keep the chaos legible.</p>
+        <div class="tags">
+          <span class="tag">TRIPLE-LAYER COMPOSITE</span>
+          <span class="tag">CAPTION DESIGN</span>
+          <span class="tag">PACING</span>
+        </div>
+        <div class="wave" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="clip-card" data-tilt>
+      <div class="clip-stage" data-video="v3">
+        <video id="v3" src="./assets/videos/clip-03-speed-trident.mp4" poster="./assets/posters/clip-03.jpg" playsinline></video>
+        <span class="clip-badge mono">CLIP_03</span>
+        <span class="clip-dur mono">00:31</span>
+        <div class="play-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+      </div>
+      <div class="clip-body">
+        <h3>Kai Cenat — Jealous Of Speed's Trident</h3>
+        <p>Facecam reaction laid over live gameplay, hooked with a title card and synced to the punchline.</p>
+        <div class="tags">
+          <span class="tag">FACECAM OVERLAY</span>
+          <span class="tag">HOOK-FIRST EDIT</span>
+          <span class="tag">LIVE GRAPHIC</span>
+        </div>
+        <div class="wave" aria-hidden="true"></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section id="skills">
+  <div class="eyebrow mono reveal">TRACKS — 5 YEARS IN THE BIN</div>
+  <h2 class="display reveal" style="font-size:clamp(28px,4vw,42px);margin:0 0 40px;">EVERY TRACK,<br>DIALED IN</h2>
+
+  <div class="tracks reveal">
+    <div class="track-row">
+      <div class="track-label">A1<b>Audio</b></div>
+      <div class="track-clips">
+        <span class="skill-clip">Sound design</span>
+        <span class="skill-clip">SFX hits</span>
+        <span class="skill-clip">Ducking & leveling</span>
+        <span class="skill-clip">Clean dialogue</span>
+      </div>
+    </div>
+    <div class="track-row">
+      <div class="track-label">V1<b>Core cut</b></div>
+      <div class="track-clips">
+        <span class="skill-clip">Story pacing</span>
+        <span class="skill-clip">Jump cuts</span>
+        <span class="skill-clip">Beat-synced editing</span>
+        <span class="skill-clip">Hook-first structuring</span>
+      </div>
+    </div>
+    <div class="track-row">
+      <div class="track-label">V2<b>Compositing</b></div>
+      <div class="track-clips">
+        <span class="skill-clip">Multi-cam split screen</span>
+        <span class="skill-clip">Reaction overlays</span>
+        <span class="skill-clip">Green screen</span>
+        <span class="skill-clip">Picture-in-picture</span>
+      </div>
+    </div>
+    <div class="track-row">
+      <div class="track-label">V3<b>Captions/motion</b></div>
+      <div class="track-clips">
+        <span class="skill-clip">Animated captions</span>
+        <span class="skill-clip">Meme text drops</span>
+        <span class="skill-clip">Lower thirds</span>
+        <span class="skill-clip">Sticker & emoji timing</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="marquee">
+  <div class="marquee-track mono" id="marqueeTrack2"></div>
+</div>
+
+<section id="contact">
+  <div class="export-panel reveal">
+    <div class="eyebrow mono">EXPORT SETTINGS</div>
+    <h2 class="display">READY TO RENDER<br>YOUR NEXT UPLOAD?</h2>
+    <p>Send over the raw footage — I'll send back something worth posting.</p>
+
+    <div class="field-grid">
+      <div class="field">
+        <label class="mono">NAME</label>
+        <div class="val">Jawwad Ali</div>
+      </div>
+      <div class="field">
+        <label class="mono">EMAIL</label>
+        <button class="copy-btn mono magnetic" onclick="copyEmail(this)">COPY</button>
+        <div class="val" id="emailVal">jawwadali477@gmail.com</div>
+      </div>
+    </div>
+
+    <div class="socials">
+      <a class="social-chip mono magnetic" href="#">INSTAGRAM ↗</a>
+      <a class="social-chip mono magnetic" href="#">YOUTUBE ↗</a>
+      <a class="social-chip mono magnetic" href="#">TIKTOK ↗</a>
+      <a class="social-chip mono magnetic" href="#">X / TWITTER ↗</a>
+    </div>
+  </div>
+</section>
+
+<footer class="mono">OUT — © 2026 JAWWAD ALI · CUT, SYNCED, EXPORTED.</footer>
+
+<script>
+  function pad(n,l){return String(n).padStart(l,'0');}
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
+
+  /* loader */
+  (function(){
+    const fill = document.getElementById('loaderFill');
+    const pct = document.getElementById('loaderPct');
+    const loader = document.getElementById('loader');
+    let p = 0;
+    const iv = setInterval(()=>{
+      p += Math.random()*18 + 6;
+      if(p >= 100){ p = 100; clearInterval(iv); setTimeout(()=>loader.classList.add('hide'), 220); }
+      fill.style.width = p+'%';
+      pct.textContent = Math.round(p)+'%';
+    }, 110);
+  })();
+
+  /* custom cursor */
+  if(!isTouch){
+    const cursor = document.getElementById('cursor');
+    let cx=0, cy=0, tx=0, ty=0;
+    window.addEventListener('mousemove', e=>{ tx=e.clientX; ty=e.clientY; });
+    function loop(){
+      cx += (tx-cx)*0.18; cy += (ty-cy)*0.18;
+      cursor.style.transform = 'translate('+cx+'px,'+cy+'px) translate(-50%,-50%)';
+      requestAnimationFrame(loop);
+    }
+    loop();
+    document.querySelectorAll('a, button, .clip-stage, .magnetic, .clip-seg').forEach(el=>{
+      el.addEventListener('mouseenter', ()=>cursor.classList.add('big'));
+      el.addEventListener('mouseleave', ()=>cursor.classList.remove('big'));
+    });
+  }
+
+  /* marquee content */
+  const marqueeItems = ['MULTI-CAM SYNC','REACTION EDITING','SOUND DESIGN','CAPTION ANIMATION','5 YEARS EXPERIENCE','HOOK-FIRST PACING','GREEN SCREEN COMPOSITE','COLOR GRADING'];
+  function buildMarquee(id){
+    const el = document.getElementById(id);
+    let html = '';
+    for(let r=0;r<2;r++){
+      marqueeItems.forEach(t=>{ html += '<span>'+t+'</span>'; });
+    }
+    el.innerHTML = html;
+  }
+  buildMarquee('marqueeTrack');
+  buildMarquee('marqueeTrack2');
+
+  /* scrubber playhead + timecode tied to scroll */
+  const track = document.getElementById('scrubTrack');
+  const playhead = document.getElementById('playhead');
+  const scrubTc = document.getElementById('scrubTc');
+  const segs = document.querySelectorAll('.clip-seg');
+  const sections = [...segs].map(s=>document.getElementById(s.dataset.target));
+  const TOTAL_FRAMES = 45000;
+
+  function framesToTC(f){
+    const fps=30;
+    const totalSec = Math.floor(f/fps);
+    const h=pad(Math.floor(totalSec/3600),2), m=pad(Math.floor((totalSec%3600)/60),2), s=pad(totalSec%60,2), fr=pad(f%fps,2);
+    return h+':'+m+':'+s+':'+fr;
+  }
+
+  function updateScrub(){
+    const max = document.body.scrollHeight - window.innerHeight;
+    const frac = max>0 ? Math.min(1,Math.max(0, window.scrollY/max)) : 0;
+    const trackWidth = track.getBoundingClientRect().width;
+    playhead.style.left = (frac*trackWidth)+'px';
+    scrubTc.textContent = framesToTC(Math.round(frac*TOTAL_FRAMES));
+
+    let activeIdx = 0;
+    sections.forEach((sec,i)=>{
+      if(sec && sec.getBoundingClientRect().top - 140 <= 0) activeIdx = i;
+    });
+    segs.forEach((s,i)=>s.classList.toggle('active', i===activeIdx));
+  }
+  window.addEventListener('scroll', updateScrub, {passive:true});
+  window.addEventListener('resize', updateScrub);
+  updateScrub();
+
+  segs.forEach(seg=>{
+    seg.addEventListener('click', ()=>{
+      document.getElementById(seg.dataset.target).scrollIntoView({behavior:'smooth', block:'start'});
+    });
+  });
+
+  /* reveal on scroll */
+  const revealEls = document.querySelectorAll('.reveal, .reveal-stagger');
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting){ entry.target.classList.add('in'); io.unobserve(entry.target); }
+    });
+  }, {threshold:0.15});
+  revealEls.forEach(el=>io.observe(el));
+
+  /* animated stat counters */
+  const counters = document.querySelectorAll('.count');
+  const countIO = new IntersectionObserver((entries)=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting){
+        const el = entry.target;
+        const target = parseInt(el.dataset.target, 10);
+        if(reduceMotion){ el.textContent = target; countIO.unobserve(el); return; }
+        let cur = 0;
+        const dur = 900;
+        const start = performance.now();
+        function tick(now){
+          const p = Math.min(1, (now-start)/dur);
+          cur = Math.round(target * (1 - Math.pow(1-p, 3)));
+          el.textContent = cur;
+          if(p < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+        countIO.unobserve(el);
+      }
+    });
+  }, {threshold:0.4});
+  counters.forEach(el=>countIO.observe(el));
+
+  /* clip card play/pause toggle */
+  document.querySelectorAll('.clip-stage').forEach(stage=>{
+    const vid = stage.querySelector('video');
+    stage.addEventListener('click', ()=>{
+      document.querySelectorAll('.clip-stage video').forEach(v=>{
+        if(v!==vid){v.pause(); v.closest('.clip-stage').classList.remove('playing');}
+      });
+      if(vid.paused){
+        vid.muted = false;
+        vid.play();
+        stage.classList.add('playing');
+      } else {
+        vid.pause();
+        stage.classList.remove('playing');
+      }
+    });
+    vid.addEventListener('ended', ()=>stage.classList.remove('playing'));
+  });
+
+  /* tilt effect on clip cards */
+  if(!isTouch && !reduceMotion){
+    document.querySelectorAll('[data-tilt]').forEach(card=>{
+      card.addEventListener('mousemove', e=>{
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left)/r.width - 0.5;
+        const py = (e.clientY - r.top)/r.height - 0.5;
+        card.style.transform = 'perspective(800px) rotateY('+(px*6)+'deg) rotateX('+(py*-6)+'deg) translateY(-4px)';
+      });
+      card.addEventListener('mouseleave', ()=>{ card.style.transform = ''; });
+    });
+  }
+
+  /* fake waveform bars */
+  document.querySelectorAll('.wave').forEach(w=>{
+    let bars='';
+    for(let i=0;i<40;i++){
+      const h = 4 + Math.round(Math.abs(Math.sin(i*0.7))*16) + Math.round(Math.random()*4);
+      bars += '<i style="height:'+h+'px"></i>';
+    }
+    w.innerHTML = bars;
+  });
+
+  function copyEmail(btn){
+    const text = document.getElementById('emailVal').textContent;
+    navigator.clipboard.writeText(text).then(()=>{
+      const old = btn.textContent;
+      btn.textContent = 'COPIED';
+      setTimeout(()=>btn.textContent = old, 1400);
+    });
+  }
+</script>
+
+</body>
+</html>
